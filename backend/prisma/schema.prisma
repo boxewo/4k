@@ -1,0 +1,179 @@
+// PlexSub Database Schema
+// Prisma ORM for PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum Platform {
+  plex
+  jellyfin
+}
+
+enum SubscriptionStatus {
+  active
+  expired
+  pending
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  processing
+  confirmed
+  expired
+  cancelled
+}
+
+enum PlanType {
+  monthly
+  yearly
+}
+
+enum MediaType {
+  movie
+  series
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+// ============================================
+// MODELS
+// ============================================
+
+model User {
+  id                   String             @id @default(uuid())
+  email                String             @unique
+  passwordHash         String             @map("password_hash")
+  role                 UserRole           @default(user)
+
+  // Subscription info
+  subscriptionPlatform Platform?          @map("subscription_platform")
+  subscriptionStatus   SubscriptionStatus @default(pending) @map("subscription_status")
+  subscriptionEnd      DateTime?          @map("subscription_end")
+
+  // Timestamps
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  lastLogin            DateTime?          @map("last_login")
+
+  // Relations
+  payments             Payment[]
+  invitations          WizarrInvitation[]
+  refreshTokens        RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("refresh_tokens")
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Payment details
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("EUR")
+  planType        PlanType      @map("plan_type")
+  platform        Platform      // Platform chosen at time of payment
+
+  // BTCPay integration
+  btcpayInvoiceId String?       @unique @map("btcpay_invoice_id")
+  status          PaymentStatus @default(pending)
+
+  // Timestamps
+  createdAt       DateTime      @default(now()) @map("created_at")
+  confirmedAt     DateTime?     @map("confirmed_at")
+
+  @@map("payments")
+}
+
+model MediaItem {
+  id          String    @id @default(uuid())
+  plexId      String    @unique @map("plex_id")
+
+  // Media info
+  title       String
+  year        Int?
+  posterUrl   String?   @map("poster_url")
+  backdropUrl String?   @map("backdrop_url")
+  synopsis    String?   @db.Text
+  genres      String[]  @default([])
+  rating      Decimal?  @db.Decimal(3, 1)
+  duration    Int?      // Duration in minutes
+  type        MediaType
+
+  // Additional metadata
+  director    String?
+  cast        String[]  @default([])
+  studio      String?
+  addedAt     DateTime? @map("added_at")
+
+  // Sync tracking
+  lastSynced  DateTime  @default(now()) @map("last_synced")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([type])
+  @@index([year])
+  @@index([title])
+  @@map("media_items")
+}
+
+model WizarrInvitation {
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  invitationCode String   @unique @map("invitation_code")
+  platform       Platform
+  used           Boolean  @default(false)
+
+  createdAt      DateTime @default(now()) @map("created_at")
+  usedAt         DateTime? @map("used_at")
+
+  @@map("wizarr_invitations")
+}
+
+model SyncLog {
+  id           String   @id @default(uuid())
+  type         String   // "catalog", "subscriptions"
+  status       String   // "success", "error"
+  itemsCount   Int?     @map("items_count")
+  errorMessage String?  @map("error_message") @db.Text
+  duration     Int?     // Duration in milliseconds
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("sync_logs")
+}
+
+model Setting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
